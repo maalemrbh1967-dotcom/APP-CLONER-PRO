@@ -1,15 +1,17 @@
+
 name: Build APP CLONER PRO APK
 
 on:
-  workflow_dispatch:
   push:
     paths:
-      - "APP_CLONER_PRO_2.zip"
+      - "APP_CLONER_PRO_SINGLE_PROJECT.zip"
       - ".github/workflows/build-apk.yml"
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -25,45 +27,31 @@ jobs:
         with:
           gradle-version: "8.6"
 
-      - name: Install required Android SDK packages
-        shell: bash
+      - name: Install Android SDK
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
-          if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager was not found"
-            exit 1
-          fi
+          test -n "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Extract Android project
-        shell: bash
+      - name: Extract project
         run: |
           set -euo pipefail
-          ZIP_FILE="APP_CLONER_PRO_2.zip"
-          test -f "$ZIP_FILE" || { echo "Missing $ZIP_FILE in repository root"; exit 1; }
-          mkdir -p extracted
-          unzip -q "$ZIP_FILE" -d extracted
+          unzip -q APP_CLONER_PRO_SINGLE_PROJECT.zip -d extracted
           SETTINGS_FILE="$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
-          if [ -z "$SETTINGS_FILE" ]; then
-            echo "No settings.gradle or settings.gradle.kts found in the ZIP"
-            find extracted -maxdepth 4 -type f | head -80
-            exit 1
-          fi
+          test -n "$SETTINGS_FILE"
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Android project found at: $PROJECT_DIR"
 
-      - name: Build debug APK
-        shell: bash
+      - name: Build APK
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
           gradle --no-daemon assembleDebug
 
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: APP-CLONER-PRO-debug-apk
