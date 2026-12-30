@@ -1,3 +1,4 @@
+
 name: Build APP CLONER PRO APK
 
 on:
@@ -30,14 +31,25 @@ jobs:
         with:
           gradle-version: "8.6"
 
-      - name: Install Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK packages
+      - name: Install Android SDK packages
+        shell: bash
         run: |
-          sdkmanager "platform-tools"
-          sdkmanager "platforms;android-34"
-          sdkmanager "build-tools;34.0.0"
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          test -n "$SDK_ROOT"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | head -n 1)"
+          fi
+
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses || true
+
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
 
       - name: Extract project
         shell: bash
@@ -76,7 +88,6 @@ jobs:
               raise SystemExit("App Gradle file not found")
 
           content = gradle_file.read_text(encoding="utf-8")
-
           pattern = re.compile(
               r"(?m)^(\s*minSdk(?:Version)?\s*(?:=\s*)?)\d+(\s*(?://.*)?$)"
           )
@@ -90,7 +101,7 @@ jobs:
               raise SystemExit("Could not find numeric minSdk setting")
 
           gradle_file.write_text(updated, encoding="utf-8")
-          print("minSdk successfully set to 24")
+          print("minSdk set to 24")
           PY
 
       - name: Build APK
