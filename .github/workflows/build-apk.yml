@@ -2,12 +2,10 @@
 name: Build APP CLONER PRO APK
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "APP_CLONER_PRO_SINGLE_PROJECT.zip"
-      - ".github/workflows/build-apk.yml"
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -24,97 +22,45 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
-      - name: Set up Gradle
+      - name: Install Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.6"
+          gradle-version: '8.7'
 
       - name: Install Android SDK packages
-        shell: bash
         run: |
-          set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          test -n "$SDK_ROOT"
-          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-
-          if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | head -n 1)"
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -f "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)"
           fi
-
-          test -x "$SDKMANAGER"
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses || true
-
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+          if [ -z "$SDKMANAGER" ] || [ ! -f "$SDKMANAGER" ]; then
+            echo "Android sdkmanager not found"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" --install \
             "platform-tools" \
             "platforms;android-34" \
             "build-tools;34.0.0"
 
-      - name: Extract project
-        shell: bash
+      - name: Extract Android project
         run: |
-          set -euo pipefail
           test -f APP_CLONER_PRO_SINGLE_PROJECT.zip
-          mkdir -p extracted
-          unzip -q APP_CLONER_PRO_SINGLE_PROJECT.zip -d extracted
-
-          SETTINGS_FILE="$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
-          test -n "$SETTINGS_FILE"
-
-          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-      - name: Fix minimum SDK
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import os
-          import re
-          from pathlib import Path
-
-          project = Path(os.environ["PROJECT_DIR"])
-          candidates = [
-              project / "app" / "build.gradle",
-              project / "app" / "build.gradle.kts"
-          ]
-
-          gradle_file = next(
-              (p for p in candidates if p.is_file()), None
-          )
-
-          if gradle_file is None:
-              raise SystemExit("App Gradle file not found")
-
-          content = gradle_file.read_text(encoding="utf-8")
-          pattern = re.compile(
-              r"(?m)^(\s*minSdk(?:Version)?\s*(?:=\s*)?)\d+(\s*(?://.*)?$)"
-          )
-
-          updated, count = pattern.subn(
-              lambda m: m.group(1) + "24" + m.group(2),
-              content
-          )
-
-          if count == 0:
-              raise SystemExit("Could not find numeric minSdk setting")
-
-          gradle_file.write_text(updated, encoding="utf-8")
-          print("minSdk set to 24")
-          PY
+          mkdir -p project
+          unzip -q APP_CLONER_PRO_SINGLE_PROJECT.zip -d project
+          find project -name settings.gradle -o -name settings.gradle.kts
 
       - name: Build APK
-        shell: bash
         run: |
-          set -euo pipefail
-          cd "$PROJECT_DIR"
-          gradle --no-daemon assembleDebug
+          PROJECT_DIR="$(dirname "$(find project -name settings.gradle -o -name settings.gradle.kts | head -n 1)")"
+          test -n "$PROJECT_DIR"
+          gradle -p "$PROJECT_DIR" --no-daemon assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: APP-CLONER-PRO-debug-APK
-          path: extracted/**/build/outputs/apk/debug/*.apk
+          name: APP-CLONER-PRO-APK
+          path: project/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 14
