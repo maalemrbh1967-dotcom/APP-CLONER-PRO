@@ -1,12 +1,11 @@
 name: Build APP CLONER PRO APK
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
-
-permissions:
-  contents: read
+  push:
+    paths:
+      - "APP_CLONER_PRO_2.zip"
+      - ".github/workflows/build-apk.yml"
 
 jobs:
   build:
@@ -19,54 +18,54 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
       - name: Set up Gradle 8.6
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.6'
+          gradle-version: "8.6"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK licenses and install required packages
+      - name: Install required Android SDK packages
         shell: bash
         run: |
           set -euo pipefail
-          SDKMANAGER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
-          test -n "$SDKMANAGER"
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager was not found"
+            exit 1
+          fi
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Extract Android project ZIP
+      - name: Extract Android project
         shell: bash
         run: |
           set -euo pipefail
-          test -f APP_CLONER_PRO_2.zip
+          ZIP_FILE="APP_CLONER_PRO_2.zip"
+          test -f "$ZIP_FILE" || { echo "Missing $ZIP_FILE in repository root"; exit 1; }
           mkdir -p extracted
-          unzip -q APP_CLONER_PRO_2.zip -d extracted
+          unzip -q "$ZIP_FILE" -d extracted
           SETTINGS_FILE="$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: settings.gradle or settings.gradle.kts was not found in the ZIP."
-            find extracted -maxdepth 5 -type f | sort | head -100
+            echo "No settings.gradle or settings.gradle.kts found in the ZIP"
+            find extracted -maxdepth 4 -type f | head -80
             exit 1
           fi
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
-          echo "Project directory: $PROJECT_DIR"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Android project found at: $PROJECT_DIR"
 
-      - name: Build debug APK with installed Gradle
+      - name: Build debug APK
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          gradle --version
           gradle --no-daemon assembleDebug
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: APP-CLONER-PRO-debug-APK
+          name: APP-CLONER-PRO-debug-apk
           path: extracted/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 14
