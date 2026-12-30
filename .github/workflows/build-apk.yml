@@ -3,10 +3,14 @@ name: Build APP CLONER PRO APK
 
 on:
   push:
+    branches: [main]
     paths:
       - "APP_CLONER_PRO_SINGLE_PROJECT.zip"
       - ".github/workflows/build-apk.yml"
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -28,24 +32,70 @@ jobs:
           gradle-version: "8.6"
 
       - name: Install Android SDK
-        run: |
-          set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
-          test -n "$SDKMANAGER"
-          yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            platforms;android-34
+            build-tools;34.0.0
 
       - name: Extract project
+        shell: bash
         run: |
           set -euo pipefail
+          test -f APP_CLONER_PRO_SINGLE_PROJECT.zip
+          mkdir -p extracted
           unzip -q APP_CLONER_PRO_SINGLE_PROJECT.zip -d extracted
+
           SETTINGS_FILE="$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
           test -n "$SETTINGS_FILE"
+
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
+      - name: Fix minimum SDK for Shizuku
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          project = Path(os.environ["PROJECT_DIR"])
+          candidates = [
+              project / "app" / "build.gradle",
+              project / "app" / "build.gradle.kts"
+          ]
+
+          gradle_file = next(
+              (p for p in candidates if p.is_file()), None
+          )
+
+          if gradle_file is None:
+              raise SystemExit("App Gradle file not found")
+
+          content = gradle_file.read_text(encoding="utf-8")
+
+          pattern = re.compile(
+              r"(?m)^(\s*minSdk(?:Version)?\s*(?:=\s*)?)\d+(\s*(?://.*)?$)"
+          )
+
+          updated, count = pattern.subn(
+              lambda m: m.group(1) + "24" + m.group(2),
+              content
+          )
+
+          if count == 0:
+              raise SystemExit("Could not find a numeric minSdk setting")
+
+          gradle_file.write_text(updated, encoding="utf-8")
+          print("minSdk updated to 24")
+
+          PY
+
       - name: Build APK
+        shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
@@ -54,6 +104,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: APP-CLONER-PRO-debug-apk
+          name: APP-CLONER-PRO-debug-APK
           path: extracted/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 14
